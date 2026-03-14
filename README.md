@@ -1,6 +1,6 @@
 # Bib Autobuy
 
-Automatically monitors an [onreg.com](https://www.onreg.com/) bib-exchange page and purchases a resale entry as soon as one becomes available.
+Automatically monitors an onreg bib-exchange page and purchases a resale entry as soon as one becomes available.
 
 Built for races like the Copenhagen Marathon, but works with **any event** on the same platform — just change the URL or event ID.
 
