@@ -1,0 +1,3 @@
+selenium>=4.10
+webdriver-manager>=4.0
+pyyaml>=6.0

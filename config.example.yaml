@@ -1,0 +1,33 @@
+# ───────────────────────────────────────────────────────────────
+# Bib Autobuy — Example Configuration
+# ───────────────────────────────────────────────────────────────
+# Copy this file to config.yaml and edit it for your event.
+#
+# Option A: provide the full URL directly
+url: "https://secure.onreg.com/onreg2/bibexchange/?eventid=XXXX&language=us"
+
+# Option B: or just the event_id (the URL is built automatically)
+# event_id: "XXXX"
+# language: "us"          # default: us
+
+# CSS class of the "Buy" button on the page.
+# Leave empty to auto-detect any button/link whose text says "Buy".
+button_class: ""
+
+# Text that appears when no bibs are listed for sale.
+no_listing_text: "There are currently no race numbers for sale"
+
+# How many times the script restarts with a fresh browser on failure.
+max_attempts: 5
+
+# Seconds between page reloads while polling for listings.
+reload_delay: 0.2
+
+# Max seconds to wait for the Buy button to appear after a reload.
+wait_for_button: 5
+
+# Bring Chrome to the foreground after clicking Buy (macOS only).
+bring_to_foreground: true
+
+# Run Chrome without a visible window (useful for testing).
+headless: false
