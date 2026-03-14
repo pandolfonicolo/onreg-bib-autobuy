@@ -26,7 +26,7 @@ reload_delay: 0.2
 # Max seconds to wait for the Buy button to appear after a reload.
 wait_for_button: 5
 
-# Bring Chrome to the foreground after clicking Buy (macOS only).
+# Bring Chrome to the foreground after clicking Buy.
 bring_to_foreground: true
 
 # Run Chrome without a visible window (useful for testing).

@@ -123,12 +123,20 @@ def initialize_driver(cfg: dict) -> webdriver.Chrome:
 
 
 def bring_chrome_to_foreground() -> None:
-    """Bring Chrome to front on macOS. No-op on other platforms."""
-    if platform.system() != "Darwin":
-        return
-    script = 'tell application "Google Chrome" to activate'
+    """Bring Chrome to the foreground on macOS, Windows, and Linux."""
+    system = platform.system()
     try:
-        subprocess.call(["osascript", "-e", script])
+        if system == "Darwin":
+            subprocess.call(
+                ["osascript", "-e", 'tell application "Google Chrome" to activate']
+            )
+        elif system == "Windows":
+            subprocess.call(
+                ["powershell", "-Command",
+                 "(New-Object -ComObject WScript.Shell).AppActivate('Chrome')"],
+            )
+        else:  # Linux / other
+            subprocess.call(["wmctrl", "-a", "Chrome"])
     except FileNotFoundError:
         pass
 

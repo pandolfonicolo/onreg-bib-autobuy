@@ -50,7 +50,7 @@ python autobuy.py --reload-delay 0.5 --max-attempts 10 --headless
 | `max_attempts` | `5` | Browser restarts before giving up |
 | `reload_delay` | `0.2` | Seconds between page reloads |
 | `wait_for_button` | `5` | Max seconds to wait for the button |
-| `bring_to_foreground` | `true` | Bring Chrome to front after click (macOS) |
+| `bring_to_foreground` | `true` | Bring Chrome to front after click |
 | `headless` | `false` | Run without a visible browser window |
 
 ## How it works
