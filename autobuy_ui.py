@@ -61,7 +61,7 @@ class BibAutobuyWindow:
         root.title("Bib Autobuy")
         root.configure(background=PAPER)
         root.resizable(True, False)
-        root.minsize(510, 1)
+        root.minsize(780, 1)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         self.target = tk.StringVar()
@@ -128,17 +128,19 @@ class BibAutobuyWindow:
             foreground=[("disabled", MUTED)],
         )
 
-        header = ttk.Frame(root, padding=(26, 24, 26, 25), style="Bib.Header.TFrame")
-        header.pack(fill="x")
-        ttk.Label(header, text="Bib Autobuy", style="Bib.Title.TLabel").pack(anchor="w")
+        header = ttk.Frame(root, padding=28, style="Bib.Header.TFrame")
+        header.pack(side="left", fill="y")
+        intro = ttk.Frame(header, style="Bib.Header.TFrame")
+        intro.pack(expand=True, fill="x")
+        ttk.Label(intro, text="Bib Autobuy", style="Bib.Title.TLabel").pack(anchor="w")
         ttk.Label(
-            header,
-            text="Watch for an onreg bib. Finish checkout in Chrome.",
-            wraplength=454, style="Bib.Intro.TLabel",
-        ).pack(anchor="w", pady=(3, 0))
+            intro,
+            text="Watch for an onreg bib.\nFinish checkout in Chrome.",
+            justify="left", style="Bib.Intro.TLabel",
+        ).pack(anchor="w", pady=(8, 0))
 
-        panel = ttk.Frame(root, padding=26, style="Bib.TFrame")
-        panel.pack(fill="both", expand=True)
+        panel = ttk.Frame(root, padding=(28, 26), style="Bib.TFrame")
+        panel.pack(side="left", fill="both", expand=True)
         ttk.Label(panel, text="Event ID or onreg link", style="Bib.Field.TLabel").pack(anchor="w")
         self.entry = ttk.Entry(
             panel, textvariable=self.target, style="Bib.TEntry", font=(FONT, 14),
@@ -159,7 +161,7 @@ class BibAutobuyWindow:
             row=0, column=1, sticky="w",
         )
         ttk.Label(
-            status_card, textvariable=self.detail, wraplength=403, style="Bib.Detail.TLabel",
+            status_card, textvariable=self.detail, wraplength=380, style="Bib.Detail.TLabel",
         ).grid(row=1, column=1, sticky="w", pady=(2, 0))
 
         try:
