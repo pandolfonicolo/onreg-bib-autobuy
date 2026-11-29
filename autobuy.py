@@ -12,12 +12,14 @@ import argparse
 import platform
 import subprocess
 import sys
-import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from threading import Event
 
 import yaml
 from selenium import webdriver
+from selenium.common.exceptions import InvalidSessionIdException, NoSuchWindowException
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
@@ -43,6 +45,7 @@ DEFAULTS = {
 }
 
 BASE_URL = "https://secure.onreg.com/onreg2/bibexchange/"
+BUY_LABELS = ("buy", "køb", "kaufen", "acheter", "comprar")
 
 
 # ---------------------------------------------------------------------------
@@ -137,7 +140,7 @@ def bring_chrome_to_foreground() -> None:
             )
         else:  # Linux / other
             subprocess.call(["wmctrl", "-a", "Chrome"])
-    except FileNotFoundError:
+    except OSError:
         pass
 
 
@@ -146,42 +149,61 @@ def detect_buy_buttons(driver, button_class: str):
     Return a list of Buy-button elements.
 
     If *button_class* is provided, look for elements with that CSS class.
-    Otherwise fall back to a broad search: any <button> or <input type=button>
-    whose visible text / value contains 'Buy'.
+    Otherwise look for an exact Buy label in the supported languages.
     """
     if button_class:
         return driver.find_elements(By.CLASS_NAME, button_class)
 
-    # Generic fallback: any clickable element whose text is "Buy"
-    candidates = driver.find_elements(
+    labels = "|" + "|".join(BUY_LABELS) + "|"
+    uppercase = "ABCDEFGHIJKLMNOPQRSTUVWXYZØ"
+    lowercase = uppercase.lower()
+    text = f"translate(normalize-space(.), '{uppercase}', '{lowercase}')"
+    value = f"translate(normalize-space(@value), '{uppercase}', '{lowercase}')"
+    return driver.find_elements(
         By.XPATH,
-        "//*[self::button or self::input[@type='button'] or self::a]"
-        "[contains(translate(., 'BUY', 'buy'), 'buy')]",
+        "//*[self::button or self::input[@type='button' or @type='submit'] or self::a]"
+        f"[contains('{labels}', concat('|', {text}, '|')) or "
+        f"(self::input and contains('{labels}', concat('|', {value}, '|')))]",
     )
-    return candidates
 
 
 # ---------------------------------------------------------------------------
 # Core logic
 # ---------------------------------------------------------------------------
-def check_tickets(driver, cfg: dict, attempt: int) -> bool:
+def check_tickets(
+    driver,
+    cfg: dict,
+    attempt: int,
+    *,
+    stop: Event | None = None,
+    on_reload: Callable[[int], None] | None = None,
+) -> bool:
     """
     Continuously reload the page and try to buy.
 
     Returns True if the Buy button was successfully clicked and the
     subsequent dialog was handled — i.e. the user should now take over
-    in the open browser window.
+    in the open browser window. Returns False when stopped.
     """
+    stop = stop if stop is not None else Event()
+    if stop.is_set():
+        return False
+
     url = build_url(cfg)
     log(f"Navigating to {url}", attempt)
     driver.get(url)
 
     reload_count = 0
-    while True:
-        time.sleep(cfg["reload_delay"])
+    while not stop.wait(cfg["reload_delay"]):
         driver.get(url)
+        if stop.is_set():
+            return False
         reload_count += 1
         log(f"Page reloaded (reload #{reload_count})", attempt)
+        if on_reload:
+            on_reload(reload_count)
+            if stop.is_set():
+                return False
 
         # --- no listings? ---------------------------------------------------
         no_listings = driver.find_elements(
@@ -195,14 +217,17 @@ def check_tickets(driver, cfg: dict, attempt: int) -> bool:
         # --- look for Buy buttons -------------------------------------------
         try:
             if cfg["button_class"]:
+                button_present = EC.presence_of_element_located((By.CLASS_NAME, cfg["button_class"]))
                 WebDriverWait(driver, cfg["wait_for_button"]).until(
-                    EC.presence_of_element_located((By.CLASS_NAME, cfg["button_class"]))
+                    lambda browser: stop.is_set() or button_present(browser)
                 )
             else:
                 # Give the page a moment to render dynamic buttons
-                time.sleep(min(cfg["wait_for_button"], 2))
+                stop.wait(min(cfg["wait_for_button"], 2))
         except Exception:
             pass
+        if stop.is_set():
+            return False
 
         buy_buttons = detect_buy_buttons(driver, cfg["button_class"])
         if not buy_buttons:
@@ -211,23 +236,30 @@ def check_tickets(driver, cfg: dict, attempt: int) -> bool:
 
         clicked = False
         for btn in buy_buttons:
-            text = btn.text.strip()
+            text = (btn.text or btn.get_attribute("value") or "").strip()
             cls = btn.get_attribute("class") or ""
             log(f"Found button  text='{text}'  class='{cls}'", attempt)
 
-            if "disabled" in cls:
+            if (
+                "disabled" in cls
+                or btn.get_attribute("aria-disabled") == "true"
+                or not btn.is_displayed()
+                or not btn.is_enabled()
+            ):
                 log("Listing in progress by another buyer — skipping", attempt)
                 continue
 
-            if text.lower() in ("buy", "køb", "kaufen", "acheter", "comprar"):
+            if text.casefold() in BUY_LABELS:
                 log("Clicking Buy button…", attempt)
                 try:
                     driver.execute_script("arguments[0].scrollIntoView(true);", btn)
+                    if stop.is_set():
+                        return False
                     driver.execute_script("arguments[0].click();", btn)
                     log("Buy button clicked!", attempt)
+                    clicked = True
                     if cfg["bring_to_foreground"]:
                         bring_chrome_to_foreground()
-                    clicked = True
                 except Exception as e:
                     log(f"Error clicking Buy button: {e}", attempt)
                 break
@@ -239,32 +271,45 @@ def check_tickets(driver, cfg: dict, attempt: int) -> bool:
         # --- handle alert / confirmation dialog ------------------------------
         wait = WebDriverWait(driver, cfg["wait_for_button"], poll_frequency=0.1)
         try:
-            alert = wait.until(EC.alert_is_present())
+            alert_present = EC.alert_is_present()
+            alert = wait.until(lambda browser: stop.is_set() or alert_present(browser))
+            if stop.is_set():
+                return False
             alert.accept()
             log("Alert accepted", attempt)
         except Exception:
             log("No alert appeared (this is usually fine)", attempt)
 
         try:
-            ok_btn = wait.until(
-                EC.element_to_be_clickable((By.XPATH, "//button[text()='OK']"))
-            )
+            ok_clickable = EC.element_to_be_clickable((By.XPATH, "//button[text()='OK']"))
+            ok_btn = wait.until(lambda browser: stop.is_set() or ok_clickable(browser))
+            if stop.is_set():
+                return False
             driver.execute_script("arguments[0].scrollIntoView(true);", ok_btn)
+            if stop.is_set():
+                return False
             driver.execute_script("arguments[0].click();", ok_btn)
             log("Dialog 'OK' clicked", attempt)
         except Exception:
             log("No OK dialog found (this is usually fine)", attempt)
 
-        return True  # success — hand over to user
+        return not stop.is_set()
+
+    return False
 
 
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
-def main() -> None:
-    cfg = load_config()
-    cfg = parse_args(cfg)
-
+def run(
+    cfg: dict,
+    on_checkout: Callable[[webdriver.Chrome], None],
+    *,
+    stop: Event | None = None,
+    on_reload: Callable[[int], None] | None = None,
+    on_error: Callable[[Exception, int], None] | None = None,
+) -> bool:
+    """Watch for a bib and keep Chrome open for the duration of on_checkout."""
     url = build_url(cfg)
     log(f"Target URL : {url}")
     log(f"Max attempts: {cfg['max_attempts']}")
@@ -272,19 +317,35 @@ def main() -> None:
     print()
 
     for attempt in range(1, cfg["max_attempts"] + 1):
+        if stop is not None and stop.is_set():
+            return False
+
         driver = None
+        success = False
         try:
             driver = initialize_driver(cfg)
-            success = check_tickets(driver, cfg, attempt)
+            if stop is not None:
+                if stop.is_set():
+                    return False
+                driver.set_page_load_timeout(20)
+            success = check_tickets(driver, cfg, attempt, stop=stop, on_reload=on_reload)
             if success:
                 log("Purchase flow started — complete it in the browser.", attempt)
-                input("Press Enter to close the browser and exit…")
-                return
+                on_checkout(driver)
+                return True
         except KeyboardInterrupt:
             log("Interrupted by user.")
-            return
+            return False
         except Exception as e:
+            if success or (
+                stop is not None and isinstance(e, (InvalidSessionIdException, NoSuchWindowException))
+            ):
+                raise
+            if stop is not None and stop.is_set():
+                return False
             log(f"Attempt failed: {e}", attempt)
+            if on_error:
+                on_error(e, attempt)
             if attempt < cfg["max_attempts"]:
                 log("Retrying with a fresh browser…", attempt)
         finally:
@@ -294,7 +355,21 @@ def main() -> None:
                 except Exception:
                     pass
 
-    log("Max attempts reached — giving up.")
+    if stop is None or not stop.is_set():
+        log("Max attempts reached — giving up.")
+    return False
+
+
+def main() -> None:
+    cfg = parse_args(load_config())
+
+    def wait_for_checkout(_driver: webdriver.Chrome) -> None:
+        try:
+            input("Press Enter to close the browser and exit…")
+        except EOFError:
+            pass
+
+    run(cfg, wait_for_checkout)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 # Bib Autobuy
 
-Automatically monitors an onreg bib-exchange page and purchases a resale entry as soon as one becomes available.
+Watches an onreg bib-exchange page and opens checkout as soon as a resale entry becomes available. You finish payment in Chrome.
 
-Built for races like the Copenhagen Marathon, but works with **any event** on the same platform — just change the URL or event ID.
+Use it with events that offer an Onreg bib exchange. Copenhagen Marathon discontinued its resale platform starting with the 2027 race. [Organizer announcement](https://copenhagenmarathon.dk/en/entries-for-copenhagen-marathon-2027-will-be-allocated-through-a-lottery/)
 
 ## Quick start
 
@@ -16,11 +16,24 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# 3. Copy the example config and set your event URL
+# 3. Open the desktop window
+python autobuy_ui.py
+```
+
+On macOS you can double-click **Bib Autobuy.command** in Finder after installing the dependencies. The launcher uses the project's `.venv` when present. The desktop window uses Tkinter, which is included with most desktop Python installations.
+
+Enter an **event ID** or paste the **onreg bib-exchange link**, then choose **Start watching**. Choose **Stop watching** to end the watch. When a bib becomes available, finish payment in Chrome, then close Chrome from the desktop window or from Chrome itself.
+
+If you already have a `config.yaml`, the window fills in its event and uses its watcher settings. Chrome stays visible for checkout.
+
+## Command-line use
+
+```bash
+# Copy the example config and set your event URL
 cp config.example.yaml config.yaml
 # edit config.yaml with your event details
 
-# 4. Run
+# Run the CLI
 python autobuy.py
 ```
 
